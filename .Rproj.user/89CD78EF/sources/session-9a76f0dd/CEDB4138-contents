@@ -1,0 +1,172 @@
+library(stringr)
+
+# ----------------------------
+# 1. Parse input
+# ----------------------------
+parse_input <- function(filename) {
+  lines <- readLines(filename)
+  n <- as.integer(lines[1])
+  edges <- lines[-1]
+  
+  edges_split <- strsplit(edges, "->")
+  edges_df <- data.frame(
+    from = sapply(edges_split, `[`, 1),
+    to   = sapply(edges_split, `[`, 2),
+    stringsAsFactors = FALSE
+  )
+  
+  # Identify leaves
+  is_seq <- grepl("^[ACGT]+$", edges_df$to)
+  leaves <- unique(edges_df$to[is_seq])
+  
+  # Build adjacency list (bidirectional)
+  adj <- list()
+  nodes <- unique(c(edges_df$from, edges_df$to))
+  for(node in nodes) adj[[node]] <- character(0)
+  for(i in 1:nrow(edges_df)){
+    a <- edges_df$from[i]; b <- edges_df$to[i]
+    adj[[a]] <- c(adj[[a]], b)
+    adj[[b]] <- c(adj[[b]], a)
+  }
+  
+  list(n=n, adj=adj, leaves=leaves, edges_df=edges_df)
+}
+
+# ----------------------------
+# 2. Hamming distance
+# ----------------------------
+hamming <- function(a,b) sum(strsplit(a,"")[[1]] != strsplit(b,"")[[1]])
+
+# ----------------------------
+# 3. Small Parsimony (Fitch for unrooted tree)
+# ----------------------------
+small_parsimony_fitch <- function(adj, leaves, leaf_seqs){
+  seq_len <- nchar(leaf_seqs[[1]])
+  
+  # Map internal nodes numerically
+  node_ids <- names(adj)
+  internal <- setdiff(node_ids, leaves)
+  mapping <- setNames(c(leaves, seq(length(leaves)+1, length(leaves)+length(internal))),
+                      c(leaves, internal))
+  
+  # Map adjacency list with numeric labels
+  adj_num <- lapply(names(adj), function(n) mapping[adj[[n]]])
+  names(adj_num) <- mapping[names(adj)]
+  
+  # -----------------------------
+  # Robust root selection
+  # -----------------------------
+  internal_edges <- list()
+  for(v in names(adj)){
+    for(u in adj[[v]]){
+      if(!(v %in% leaves) && !(u %in% leaves)){
+        internal_edges <- append(internal_edges, list(sort(c(v,u))))
+      }
+    }
+  }
+  
+  if(length(internal_edges) > 0){
+    # pick lex smallest internal edge
+    root_edge_nodes <- internal_edges[[which.min(sapply(internal_edges, function(x) paste(x, collapse="_")))]]
+    root_edge <- mapping[root_edge_nodes]
+    root <- paste(root_edge, collapse="_")
+    adj_num[[root]] <- root_edge
+    for(r in root_edge) adj_num[[r]] <- c(setdiff(adj_num[[r]], root_edge), root)
+  } else {
+    # no internal-internal edge: pick any internal node as root
+    root <- mapping[internal[1]]
+  }
+  
+  # -----------------------------
+  # Initialize sets
+  # -----------------------------
+  S <- list()
+  for(l in leaves){
+    seq_chars <- strsplit(leaf_seqs[[l]], "")[[1]]
+    S[[mapping[l]]] <- lapply(seq_chars, function(b) b)
+  }
+  
+  for(node in internal){
+    S[[mapping[node]]] <- vector("list", seq_len)
+  }
+  
+  # -----------------------------
+  # Postorder traversal (compute sets and score)
+  # -----------------------------
+  score <- 0
+  compute_sets <- function(node, parent=NULL){
+    for(nei in adj_num[[node]]){
+      if(!is.null(parent) && nei==parent) next
+      if(all(sapply(S[[nei]], is.null))) compute_sets(nei, node)
+    }
+    
+    if(!is.null(S[[node]][[1]])) return() # already set (leaf)
+    
+    S[[node]] <<- vector("list", seq_len)
+    for(i in 1:seq_len){
+      child_sets <- lapply(adj_num[[node]], function(nei){
+        if(!is.null(parent) && nei==parent) return(NULL)
+        S[[nei]][[i]]
+      })
+      child_sets <- Filter(Negate(is.null), child_sets)
+      
+      inter <- Reduce(intersect, child_sets)
+      if(length(inter) > 0){
+        S[[node]][[i]] <<- inter
+      } else {
+        S[[node]][[i]] <<- unique(unlist(child_sets))
+        score <<- score + 1
+      }
+    }
+  }
+  
+  compute_sets(root)
+  
+  # -----------------------------
+  # Top-down deterministic assignment
+  # -----------------------------
+  seqs <- list()
+  assign_seq <- function(node, parent_seq=NULL, parent=NULL){
+    seq <- character(seq_len)
+    for(i in 1:seq_len){
+      sset <- S[[node]][[i]]
+      if(is.null(parent_seq)) seq[i] <- sort(sset)[1] # pick lex min at root
+      else if(parent_seq[i] %in% sset) seq[i] <- parent_seq[i]
+      else seq[i] <- sort(sset)[1] # pick lex min
+    }
+    seqs[[node]] <<- paste(seq, collapse="")
+    
+    for(nei in adj_num[[node]]){
+      if(!is.null(parent) && nei==parent) next
+      assign_seq(nei, seq, node)
+    }
+  }
+  assign_seq(root)
+  
+  list(score=score, seqs=seqs, adj=adj_num)
+}
+
+# -----------------------------
+# 4. Run
+# -----------------------------
+parsed <- parse_input("input.txt")
+is_seq <- grepl("^[ACGT]+$", parsed$edges_df$to)
+parsed$leaves <- unique(parsed$edges_df$to[is_seq])
+leaf_seqs <- setNames(parsed$edges_df$to[is_seq], parsed$edges_df$to[is_seq])
+
+res <- small_parsimony_fitch(parsed$adj, parsed$leaves, leaf_seqs)
+
+cat(res$score, "\n")
+
+# Print adjacency list with Hamming distances (both directions)
+printed <- character(0)
+for(a in names(res$adj)){
+  for(b in res$adj[[a]]){
+    key <- paste(sort(c(a,b)), collapse="_")
+    if(!(key %in% printed)){
+      cat(res$seqs[[a]], "->", res$seqs[[b]], ":", hamming(res$seqs[[a]], res$seqs[[b]]), "\n")
+      printed <- c(printed, key)
+    }
+  }
+}
+

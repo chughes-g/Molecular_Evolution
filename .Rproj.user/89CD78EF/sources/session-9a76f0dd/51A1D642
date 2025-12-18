@@ -1,0 +1,28 @@
+{
+    "id": "51A1D642",
+    "path": null,
+    "project_path": null,
+    "type": "object_explorer",
+    "hash": "0",
+    "contents": "",
+    "dirty": false,
+    "created": 1764614459719.0,
+    "source_on_save": false,
+    "relative_order": 6,
+    "properties": {
+        "id": "5ea7ada0dcdc45a891fe0ad1c27bff09",
+        "name": "parsed",
+        "title": "parsed",
+        "language": "R",
+        "source_window_id": "",
+        "Source": "Source"
+    },
+    "folds": "",
+    "lastKnownWriteTime": 0,
+    "encoding": "",
+    "collab_server": "",
+    "source_window": "",
+    "last_content_update": 1764614459719,
+    "read_only": false,
+    "read_only_alternatives": []
+}
